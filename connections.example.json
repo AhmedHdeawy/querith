@@ -1,0 +1,42 @@
+{
+  "defaults": { "maxRows": 500, "timeoutMs": 30000 },
+  "ssh": {
+    "bastion": { "host": "bastion.example.com", "username": "ubuntu", "privateKeyPath": "~/.ssh/id_ed25519" }
+  },
+  "connections": {
+    "shop-prod": {
+      "type": "mysql",
+      "label": "production",
+      "ssh": "bastion",
+      "host": "10.0.1.10",
+      "user": "readonly",
+      "password": "env:SHOP_PROD_DB_PASSWORD",
+      "database": "shop"
+    },
+    "analytics": {
+      "type": "postgres",
+      "label": "production",
+      "ssh": "bastion",
+      "host": "10.0.1.20",
+      "user": "analyst",
+      "password": "keychain:analytics-db",
+      "database": "analytics"
+    },
+    "events": {
+      "type": "mongodb",
+      "label": "staging",
+      "uri": "mongodb+srv://cluster0.example.mongodb.net/events",
+      "username": "reader",
+      "password": "env:EVENTS_MONGO_PASSWORD"
+    },
+    "local": {
+      "type": "mysql",
+      "label": "local",
+      "mode": "read-write",
+      "host": "127.0.0.1",
+      "user": "root",
+      "password": "root",
+      "database": "shop"
+    }
+  }
+}
