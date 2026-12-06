@@ -3,7 +3,10 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod';
 import { audit, Blocked } from './audit.js';
-import { CONFIG_PATH, loadConfig } from './config.js';
+import { CONFIG_PATH, effectivePolicy, getConn, loadConfig } from './config.js';
+import { takeToken } from './ratelimit.js';
+import { setMaskKey } from './redact.js';
+import { resolveSecret } from './secrets.js';
 import { capOutput } from './format.js';
 import { closeMongo, mongoAggregate, mongoCount, mongoDescribe, mongoFind, mongoList, mongoWrite } from './mongo.js';
 import { closeSql, describeSql, runSql } from './sql.js';
@@ -11,10 +14,44 @@ import { closeTunnels } from './ssh.js';
 
 const { version: VERSION } = createRequire(import.meta.url)('../package.json') as { version: string };
 
+let appliedMaskKey: string | undefined;
+function applyMaskKey() {
+  const key = loadConfig().maskKey;
+  if (key && key !== appliedMaskKey) {
+    setMaskKey(resolveSecret(key)!);
+    appliedMaskKey = key;
+  }
+}
+
+type Ctx = { mcpReq: { elicitInput: (params: any) => Promise<{ action: string; content?: Record<string, unknown> }> } };
+
+async function confirmWrite(ctx: Ctx, connection: string, summary: string) {
+  const c = getConn(connection);
+  if (c.mode !== 'read-write' || !effectivePolicy(c).confirmWrites) return;
+  let res;
+  try {
+    res = await ctx.mcpReq.elicitInput({
+      mode: 'form',
+      message: `Querith: allow this write on "${connection}"${c.label ? ` (${c.label})` : ''}?\n\n${summary.slice(0, 1500)}`,
+      requestedSchema: { type: 'object', properties: { approve: { type: 'boolean', title: 'Approve this write' } }, required: ['approve'] },
+    });
+  } catch {
+    throw new Blocked(
+      `This write needs your approval, but the MCP client can't show approval prompts. To allow writes without approval, set "policy": { "confirmWrites": false } on "${connection}".`,
+    );
+  }
+  if (res.action !== 'accept' || res.content?.approve !== true) throw new Blocked(`The user did not approve this write (${res.action})`);
+}
+
 async function run(tool: string, args: { connection?: string; allow_write?: boolean }, query: string | undefined, fn: () => Promise<string>) {
   const started = Date.now();
   const base = { tool, connection: args.connection, query, allowWrite: args.allow_write };
   try {
+    applyMaskKey();
+    if (args.connection) {
+      const limit = effectivePolicy(getConn(args.connection)).rateLimit;
+      if (!takeToken(args.connection, limit)) throw new Blocked(`Rate limit reached for "${args.connection}" (${limit} queries/minute)`);
+    }
     const text = await fn();
     audit({ ...base, status: 'ok', ms: Date.now() - started });
     return { content: [{ type: 'text' as const, text: capOutput(text, loadConfig().defaults.maxOutputChars) }] };
@@ -60,7 +97,11 @@ export function createServer() {
         allow_write: allowWrite,
       }),
     },
-    (a) => run('sql_query', a, a.sql, () => runSql(a.connection, a.sql, { database: a.database, params: a.params, maxRows: a.max_rows, allowWrite: a.allow_write })),
+    (a, ctx) =>
+      run('sql_query', a, a.sql, async () => {
+        if (a.allow_write) await confirmWrite(ctx as Ctx, a.connection, a.sql);
+        return runSql(a.connection, a.sql, { database: a.database, params: a.params, maxRows: a.max_rows, allowWrite: a.allow_write });
+      }),
   );
 
   server.registerTool(
@@ -121,7 +162,11 @@ export function createServer() {
         allow_write: allowWrite,
       }),
     },
-    (a) => run('mongo_aggregate', a, `${a.collection} ${a.pipeline}`, () => mongoAggregate(a.connection, { ...a, allowWrite: a.allow_write })),
+    (a, ctx) =>
+      run('mongo_aggregate', a, `${a.collection} ${a.pipeline}`, async () => {
+        if (a.allow_write) await confirmWrite(ctx as Ctx, a.connection, `aggregate on ${a.collection}:\n${a.pipeline}`);
+        return mongoAggregate(a.connection, { ...a, allowWrite: a.allow_write });
+      }),
   );
 
   server.registerTool(
@@ -138,7 +183,14 @@ export function createServer() {
         documents: ejson('Document (insertOne) or array (insertMany)'),
       }),
     },
-    (a) => run('mongo_write', { ...a, allow_write: true }, `${a.operation} ${a.collection} ${a.filter ?? ''} ${a.update ?? a.documents ?? ''}`.trim(), () => mongoWrite(a.connection, a)),
+    (a, ctx) => {
+      const summary = `${a.operation} ${a.collection} ${a.filter ?? ''} ${a.update ?? a.documents ?? ''}`.trim();
+      return run('mongo_write', { ...a, allow_write: true }, summary, async () => {
+        if (getConn(a.connection).mode !== 'read-write') throw new Blocked(`"${a.connection}" is read-only; set "mode": "read-write" in the config to allow writes`);
+        await confirmWrite(ctx as Ctx, a.connection, summary);
+        return mongoWrite(a.connection, a);
+      });
+    },
   );
 
   return server;

@@ -22,11 +22,31 @@ const SshSchema = z.strictObject({
   knownHostsPath: z.string().default('~/.ssh/known_hosts'),
 });
 
+const PolicySchema = z.strictObject({
+  tables: z
+    .strictObject({
+      allow: z.array(z.string()).optional().describe('Only these tables/collections may be used (glob, "table" or "db.table")'),
+      deny: z.array(z.string()).optional(),
+    })
+    .optional(),
+  columns: z
+    .strictObject({
+      deny: z.array(z.string()).optional().describe('Columns/fields that may never be read or filtered on'),
+      mask: z.array(z.string()).optional().describe('Columns/fields whose values are masked in results'),
+    })
+    .optional(),
+  redact: z.array(z.enum(['email', 'phone', 'card', 'secret'])).optional().describe('Detect and mask these values anywhere in results'),
+  maskStyle: z.enum(['hash', 'partial', 'redact']).optional(),
+  confirmWrites: z.boolean().optional().describe('Ask the user to approve each write in the MCP client'),
+  rateLimit: z.number().int().positive().optional().describe('Max queries per minute'),
+});
+
 const common = {
   label: z.string().optional().describe('Free text shown to the agent, e.g. "production"'),
   description: z.string().optional(),
   mode: z.enum(['read-only', 'read-write']).default('read-only'),
   ssh: z.string().optional(),
+  policy: PolicySchema.optional(),
 };
 
 const SqlSchema = z.strictObject({
@@ -38,6 +58,7 @@ const SqlSchema = z.strictObject({
   password: z.string().optional(),
   database: z.string().optional(),
   ssl: z.boolean().optional(),
+  allowPublicKeyRetrieval: z.boolean().optional().describe('MySQL 8 caching_sha2_password without TLS'),
 });
 
 const MongoSchema = z.strictObject({
@@ -66,6 +87,8 @@ const ConfigSchema = z
     audit: z
       .strictObject({ enabled: z.boolean().default(true), path: z.string().default(path.join(CONFIG_DIR, 'audit.log')) })
       .prefault({}),
+    policy: PolicySchema.optional().describe('Defaults for every connection; connection policies add to / override it'),
+    maskKey: z.string().optional().describe('Secret for stable "hash" masks across sessions (supports env:/file:/keychain:)'),
     ssh: z.record(z.string(), SshSchema).default({}),
     connections: z.record(z.string(), ConnSchema),
   })
@@ -77,6 +100,7 @@ const ConfigSchema = z
   });
 
 export type Config = z.infer<typeof ConfigSchema>;
+export type PolicyConfig = z.infer<typeof PolicySchema>;
 export type SshConfig = z.infer<typeof SshSchema>;
 export type SqlConn = z.infer<typeof SqlSchema>;
 export type MongoConn = z.infer<typeof MongoSchema>;
@@ -114,4 +138,32 @@ export function getConn(name: string): Conn {
   const conn = connections[name];
   if (!conn) throw new Error(`Unknown connection "${name}". Known: ${Object.keys(connections).join(', ')}`);
   return conn;
+}
+
+export interface EffectivePolicy {
+  tablesAllow?: string[];
+  tablesDeny: string[];
+  columnsDeny: string[];
+  columnsMask: string[];
+  redact: Array<'email' | 'phone' | 'card' | 'secret'>;
+  maskStyle: 'hash' | 'partial' | 'redact';
+  confirmWrites: boolean;
+  rateLimit: number;
+}
+
+// Deny/mask lists are unioned (a connection can only tighten the global policy); scalars and allow-lists override.
+export function effectivePolicy(conn: Conn): EffectivePolicy {
+  const g = loadConfig().policy ?? {};
+  const c = conn.policy ?? {};
+  const union = (a?: string[], b?: string[]) => [...new Set([...(a ?? []), ...(b ?? [])])];
+  return {
+    tablesAllow: c.tables?.allow ?? g.tables?.allow,
+    tablesDeny: union(g.tables?.deny, c.tables?.deny),
+    columnsDeny: union(g.columns?.deny, c.columns?.deny),
+    columnsMask: union(g.columns?.mask, c.columns?.mask),
+    redact: [...new Set([...(g.redact ?? []), ...(c.redact ?? [])])],
+    maskStyle: c.maskStyle ?? g.maskStyle ?? 'hash',
+    confirmWrites: c.confirmWrites ?? g.confirmWrites ?? true,
+    rateLimit: c.rateLimit ?? g.rateLimit ?? 120,
+  };
 }

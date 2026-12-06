@@ -2,7 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONFIG_PATH, loadConfig } from './config.js';
+import { verifyAudit } from './audit.js';
+import { CONFIG_PATH, expandHome, loadConfig } from './config.js';
 import { pingMongo } from './mongo.js';
 import { closeAll, serve } from './server.js';
 import { pingSql } from './sql.js';
@@ -13,6 +14,7 @@ Usage:
   querith            Start the MCP server (stdio)
   querith init       Create a starter config at ${CONFIG_PATH}
   querith test [names...]   Check that connections work
+  querith audit verify      Check the audit log has not been edited
   querith help
 
 Config path can be overridden with QUERITH_CONFIG.`;
@@ -51,6 +53,12 @@ try {
   if (!cmd || cmd === 'serve') await serve();
   else if (cmd === 'init') init();
   else if (cmd === 'test') await test(rest);
+  else if (cmd === 'audit' && rest[0] === 'verify') {
+    const file = expandHome(loadConfig().audit.path);
+    const r = verifyAudit(file);
+    console.log(r.ok ? `✓ ${file}: ${r.lines} entries, chain intact` : `✗ ${file}: ${r.error}`);
+    process.exit(r.ok ? 0 : 1);
+  }
   else console.log(HELP);
 } catch (e: any) {
   console.error(e.message);

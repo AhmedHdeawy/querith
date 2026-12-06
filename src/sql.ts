@@ -1,11 +1,13 @@
 import mysql from 'mysql2/promise';
 import pg from 'pg';
 import { Blocked } from './audit.js';
-import { getConn, loadConfig, onReload, type SqlConn } from './config.js';
+import { effectivePolicy, getConn, loadConfig, onReload, type EffectivePolicy, type SqlConn } from './config.js';
 import { table } from './format.js';
 import { applyLimit, checkSql } from './guard.js';
 import { resolveSecret } from './secrets.js';
-import { localForward } from './ssh.js';
+import { localForward, sshClient } from './ssh.js';
+import { maskValue, redactDeep } from './redact.js';
+import { checkSqlPolicy, tableAllowed } from './sqlpolicy.js';
 
 const RAW_DATE_OIDS = new Set([1082, 1083, 1114, 1184, 1266]);
 const DEFAULT_PORT = { mysql: 3306, postgres: 5432 };
@@ -44,6 +46,7 @@ const mysqlPool = (name: string, c: SqlConn) =>
       password: resolveSecret(c.password),
       database: c.database,
       ssl: c.ssl ? {} : undefined,
+      allowPublicKeyRetrieval: c.allowPublicKeyRetrieval,
       connectionLimit: 3,
       dateStrings: true,
       supportBigNumbers: true,
@@ -76,6 +79,19 @@ export interface SqlOpts {
   allowWrite?: boolean;
   maxRows?: number;
   params?: unknown[];
+  internal?: boolean;
+}
+
+type Access = { maskColumn: (c: string) => boolean; dropColumn: (c: string) => boolean };
+
+function render(columns: string[], rows: unknown[][], maxRows: number, started: number, policy: EffectivePolicy, access: Access) {
+  const keep = columns.map((c) => !access.dropColumn(c));
+  const masked = columns.map((c) => access.maskColumn(c));
+  let out = rows.slice(0, maxRows).map((r) => r.map((v, i) => (masked[i] ? maskValue(v, policy.maskStyle) : v)).filter((_, i) => keep[i]));
+  out = redactDeep(out, policy.redact, policy.maskStyle);
+  const dropped = columns.filter((_, i) => !keep[i]);
+  const text = table(columns.filter((_, i) => keep[i]), out, rows.length > maxRows, Date.now() - started);
+  return dropped.length ? `${text}\n-- hidden by policy: ${dropped.join(', ')}` : text;
 }
 
 export async function runSql(name: string, input: string, opts: SqlOpts = {}): Promise<string> {
@@ -87,12 +103,20 @@ export async function runSql(name: string, input: string, opts: SqlOpts = {}): P
   if (opts.allowWrite && c.mode !== 'read-write') throw new Blocked(`"${name}" is read-only; set "mode": "read-write" in the config to allow writes`);
   const check = checkSql(input, c.type, !!opts.allowWrite);
   if (!check.ok) throw new Blocked(`${check.reason}${c.mode === 'read-write' ? ' (pass allow_write: true to run writes)' : ''}`);
+  const policy = effectivePolicy(c);
+  const access = opts.internal ? { ok: true as const, maskColumn: () => false, dropColumn: () => false } : checkSqlPolicy(check.sql, c.type, policy);
+  if (!access.ok) throw new Blocked(access.reason);
   const sql = applyLimit(check.sql, check.firstWord, maxRows);
   const readOnly = !opts.allowWrite;
+  if (c.ssh) await sshClient(c.ssh);
   const started = Date.now();
 
   if (c.type === 'mysql') {
-    const conn = await (await mysqlPool(name, c)).getConnection();
+    const conn = await (await mysqlPool(name, c)).getConnection().catch((e: Error) => {
+      if (/caching_sha2_password|public key/i.test(e.message))
+        throw new Error(`${name}: this MySQL user needs the server's RSA key. Set "ssl": true on the connection, or "allowPublicKeyRetrieval": true if the network path (e.g. your SSH tunnel) is trusted.`);
+      throw e;
+    });
     try {
       if (opts.database) await conn.query(`USE ${conn.escapeId(opts.database)}`);
       await conn.query(`SET SESSION max_execution_time = ${timeout}`);
@@ -102,7 +126,7 @@ export async function runSql(name: string, input: string, opts: SqlOpts = {}): P
         await conn.query(readOnly ? 'ROLLBACK' : 'COMMIT');
         if (!Array.isArray(result)) return `OK: ${JSON.stringify(result)}`;
         const rows = result as unknown[][];
-        return table((fields ?? []).map((f: { name: string }) => f.name), rows.slice(0, maxRows), rows.length > maxRows, Date.now() - started);
+        return render((fields ?? []).map((f: { name: string }) => f.name), rows, maxRows, started, policy, access);
       } catch (e) {
         await conn.query('ROLLBACK').catch(() => {});
         throw e;
@@ -121,7 +145,7 @@ export async function runSql(name: string, input: string, opts: SqlOpts = {}): P
     await client.query(readOnly ? 'ROLLBACK' : 'COMMIT');
     if (!res.fields?.length) return `OK: ${res.command} ${res.rowCount ?? ''}`.trim();
     const rows = res.rows as unknown[][];
-    return table(res.fields.map((f) => f.name), rows.slice(0, maxRows), rows.length > maxRows, Date.now() - started);
+    return render(res.fields.map((f) => f.name), rows, maxRows, started, policy, access);
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     throw e;
@@ -133,7 +157,12 @@ export async function runSql(name: string, input: string, opts: SqlOpts = {}): P
 export async function describeSql(name: string, database?: string, tableName?: string): Promise<string> {
   const c = sqlConn(name);
   const db = database || c.database;
-  const q = (sql: string, params: unknown[] = []) => runSql(name, sql, { database, params, maxRows: 5000 });
+  const q = (sql: string, params: unknown[] = []) => runSql(name, sql, { database, params, maxRows: 5000, internal: true });
+  const policy = effectivePolicy(c);
+  const guardTable = (db: string | undefined, t: string) => {
+    const why = tableAllowed(policy, { db, table: t });
+    if (why) throw new Blocked(why);
+  };
 
   if (c.type === 'mysql') {
     if (!db) return q('SHOW DATABASES');
@@ -143,6 +172,7 @@ export async function describeSql(name: string, database?: string, tableName?: s
         [db],
       );
     const [tdb, t] = tableName.includes('.') ? tableName.split('.') : [db, tableName];
+    guardTable(tdb, t);
     return q(`SHOW CREATE TABLE \`${tdb.replace(/`/g, '')}\`.\`${t.replace(/`/g, '')}\``);
   }
 
@@ -152,6 +182,7 @@ export async function describeSql(name: string, database?: string, tableName?: s
       "SELECT table_schema, table_name, table_type FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, 2 LIMIT 5000",
     );
   const [schema, t] = tableName.includes('.') ? tableName.split('.') : ['public', tableName];
+  guardTable(schema, t);
   const cols = await q(
     'SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position LIMIT 5000',
     [schema, t],
