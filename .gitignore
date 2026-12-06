@@ -2,3 +2,4 @@ node_modules/
 dist/
 connections.json
 *.log
+test/.tmp/

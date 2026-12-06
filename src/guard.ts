@@ -86,6 +86,8 @@ const DENY_FUNCTIONS = new Set([
   'lo_import', 'lo_export', 'lo_unlink', 'pg_read_file', 'pg_read_binary_file', 'pg_ls_dir', 'pg_stat_file',
   'dblink', 'dblink_exec', 'dblink_connect', 'pg_logical_emit_message', 'pg_advisory_lock', 'pg_advisory_xact_lock',
   'load_file', 'get_lock', 'release_lock', 'release_all_locks', 'sys_exec', 'sys_eval',
+  'query_to_xml', 'query_to_xml_and_xmlschema', 'table_to_xml', 'table_to_xml_and_xmlschema', 'cursor_to_xml',
+  'schema_to_xml', 'database_to_xml', 'lo_get', 'lo_from_bytea', 'pg_file_write',
 ]);
 
 export type SqlCheck = { ok: true; sql: string; isRead: boolean; firstWord: string } | { ok: false; reason: string };

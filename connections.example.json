@@ -1,7 +1,14 @@
 {
-  "defaults": { "maxRows": 500, "timeoutMs": 30000 },
+  "defaults": {
+    "maxRows": 500,
+    "timeoutMs": 30000
+  },
   "ssh": {
-    "bastion": { "host": "bastion.example.com", "username": "ubuntu", "privateKeyPath": "~/.ssh/id_ed25519" }
+    "bastion": {
+      "host": "bastion.example.com",
+      "username": "ubuntu",
+      "privateKeyPath": "~/.ssh/id_ed25519"
+    }
   },
   "connections": {
     "shop-prod": {
@@ -11,7 +18,24 @@
       "host": "10.0.1.10",
       "user": "readonly",
       "password": "env:SHOP_PROD_DB_PASSWORD",
-      "database": "shop"
+      "database": "shop",
+      "policy": {
+        "columns": {
+          "deny": [
+            "password_hash"
+          ],
+          "mask": [
+            "customers.email",
+            "customers.phone"
+          ]
+        },
+        "redact": [
+          "email",
+          "phone",
+          "card",
+          "secret"
+        ]
+      }
     },
     "analytics": {
       "type": "postgres",

@@ -58,6 +58,7 @@ Then just ask: *"How many orders were placed yesterday in shop-prod?"*
 | `label` | Free text the agent sees, e.g. `production` |
 | `ssh` | Name of an entry under `ssh` |
 | `host`, `port`, `user`, `password`, `database`, `ssl` | MySQL / PostgreSQL |
+| `allowPublicKeyRetrieval` | MySQL 8 users with `caching_sha2_password` and no TLS. Only enable it over a trusted path, such as an SSH tunnel. |
 | `uri`, `username`, `password` | MongoDB (`mongodb://` or `mongodb+srv://`) |
 
 **SSH entries**
@@ -82,6 +83,7 @@ Then just ask: *"How many orders were placed yesterday in shop-prod?"*
 | `keychain:service` | macOS Keychain (`security add-generic-password -a "$USER" -s service -w`) |
 
 **Defaults**: `"defaults": { "maxRows": 500, "timeoutMs": 30000, "maxOutputChars": 100000 }`
+**Mask key**: `"maskKey": "env:QUERITH_MASK_KEY"` keeps `hash` masks stable across sessions (by default they change each session).
 **Audit log**: `"audit": { "enabled": true, "path": "~/.config/querith/audit.log" }`
 
 ## Tools
@@ -95,6 +97,38 @@ Then just ask: *"How many orders were placed yesterday in shop-prod?"*
 | `mongo_find` / `mongo_count` / `mongo_aggregate` | Reads (Extended JSON; `ObjectId()` / `ISODate()` accepted) |
 | `mongo_write` | insert / update / delete (read-write connections only) |
 
+## Access policies
+
+Add a `policy` to any connection, or at the top level to apply it to every connection. Connection deny/mask lists add to the global ones.
+
+```json
+"shop-prod": {
+  "type": "mysql", "host": "10.0.1.10", "user": "readonly", "password": "env:SHOP_DB_PASSWORD",
+  "policy": {
+    "tables":  { "allow": ["orders", "customers", "products"], "deny": ["*_secrets"] },
+    "columns": { "deny": ["password_hash", "*.api_token"], "mask": ["customers.email", "phone"] },
+    "redact": ["email", "phone", "card", "secret"],
+    "maskStyle": "hash",
+    "rateLimit": 60
+  }
+}
+```
+
+| Field | Default | Effect |
+|---|---|---|
+| `tables.allow` | all | Only these tables/collections can be used. Globs, `table` or `db.table`. |
+| `tables.deny` | none | These tables/collections can never be used, including in joins, subqueries, CTEs, `$lookup` and `$unionWith`. |
+| `columns.deny` | none | Never readable or filterable. Dropped from `SELECT *` output. Blocked anywhere else. |
+| `columns.mask` | none | Values are masked in results. They can be filtered and sorted on, but not renamed or transformed (that would leak them). |
+| `redact` | none | Detects and masks emails, phone numbers, card numbers (Luhn-checked) and secrets (API keys, JWTs, private keys) **anywhere in results**, even inside free-text columns. |
+| `maskStyle` | `hash` | `hash`: same value gives the same token within a session, so the agent can still join, group and compare. `partial`: `j***@e***.com`. `redact`: `[MASKED]`. |
+| `confirmWrites` | `true` | Every write on a `read-write` connection needs your approval in the MCP client before it runs. |
+| `rateLimit` | `120` | Max queries per minute per connection. |
+
+For MongoDB, `columns` patterns are field paths (`password`, `profile.ssn`) and match at any depth.
+
+SQL policies are enforced on a parsed syntax tree, not keyword matching. When a policy is set and a query can't be parsed, it is blocked (fail closed).
+
 ## Security model
 
 Defence in depth: each layer assumes the others may fail.
@@ -107,21 +141,29 @@ Defence in depth: each layer assumes the others may fail.
    - locking reads and `SELECT … INTO`
    - data-modifying CTEs
    - MySQL executable comments
-   - dangerous functions (`pg_terminate_backend`, `set_config`, `LOAD_FILE`, …)
-4. MongoDB reads block `$out`, `$merge`, `$where`, `$function` and `$accumulator`. `updateMany`/`deleteMany` need a filter.
-5. Writes need `"mode": "read-write"` on the connection **and** `allow_write: true` on the call.
-6. Row limits, statement timeouts and an output size cap.
-7. SSH host keys are verified against `known_hosts`. Pinned fingerprints are supported.
-8. Every tool call is appended to a local audit log (JSON lines, mode 600).
+   - dangerous functions (`pg_terminate_backend`, `set_config`, `LOAD_FILE`, `query_to_xml`, …)
+4. Access policies (above) are checked on the parsed syntax tree. They block renaming paths:
+   - aliases
+   - expressions
+   - `UNION`
+   - subqueries and CTEs
+   - whole-row references like `row_to_json(t)`
+   - column alias lists
+   - MongoDB `$$ROOT`, `$getField` and `$$this`
+5. MongoDB reads block `$out`, `$merge`, `$where`, `$function` and `$accumulator`. `updateMany`/`deleteMany` need a filter.
+6. Writes need `"mode": "read-write"`, `allow_write: true` **and** your approval in the client (`confirmWrites`).
+7. Row limits, statement timeouts, rate limits and an output size cap.
+8. SSH host keys are verified against `known_hosts`. Pinned fingerprints are supported.
+9. A tamper-evident audit log: every tool call is a JSON line chained by SHA-256 hashes. `querith audit verify` detects edited or deleted lines.
 
-> Query results are sent to your AI provider. Check your data policies before connecting databases that hold personal data.
+> Query results are sent to your AI provider. Use `columns.mask` and `redact` to keep personal data out of it.
 
 ## Development
 
 ```sh
 npm install
-npm test        # build + unit tests
-node dist/index.js test
+npm test                  # build + unit tests
+npm run test:integration  # MySQL, PostgreSQL, MongoDB and an SSH bastion in Docker
 ```
 
 ## Releasing
