@@ -1,5 +1,7 @@
 # Querith
 
+[![npm](https://img.shields.io/npm/v/querith)](https://www.npmjs.com/package/querith) [![CI](https://github.com/AhmedHdeawy/querith/actions/workflows/ci.yml/badge.svg)](https://github.com/AhmedHdeawy/querith/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 **Where AI meets your data, read-only by default.**
 
 Let your AI agent query **MySQL, PostgreSQL and MongoDB** directly, including databases behind SSH bastions, without copying queries and results back and forth.
@@ -121,6 +123,16 @@ npm install
 npm test        # build + unit tests
 node dist/index.js test
 ```
+
+## Releasing
+
+Bump `version` in `package.json` and both versions in `server.json`, commit, then push a tag:
+
+```sh
+git tag v0.1.2 && git push origin v0.1.2
+```
+
+The Release workflow tests, publishes to npm (with provenance) and to the MCP Registry.
 
 ## License
 

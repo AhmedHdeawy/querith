@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.AhmedHdeawy/querith",
+  "title": "Querith",
+  "description": "Query MySQL, PostgreSQL and MongoDB, even behind SSH bastions. Read-only by default.",
+  "repository": { "url": "https://github.com/AhmedHdeawy/querith", "source": "github" },
+  "version": "0.1.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "querith",
+      "version": "0.1.1",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        {
+          "name": "QUERITH_CONFIG",
+          "description": "Path to the connections config (default ~/.config/querith/connections.json)",
+          "isRequired": false,
+          "format": "filepath",
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

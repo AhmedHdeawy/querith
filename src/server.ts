@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod';
@@ -8,7 +9,7 @@ import { closeMongo, mongoAggregate, mongoCount, mongoDescribe, mongoFind, mongo
 import { closeSql, describeSql, runSql } from './sql.js';
 import { closeTunnels } from './ssh.js';
 
-const VERSION = '0.1.0';
+const { version: VERSION } = createRequire(import.meta.url)('../package.json') as { version: string };
 
 async function run(tool: string, args: { connection?: string; allow_write?: boolean }, query: string | undefined, fn: () => Promise<string>) {
   const started = Date.now();

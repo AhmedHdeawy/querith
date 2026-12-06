@@ -1,6 +1,6 @@
 {
   "name": "querith",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Where AI meets your data, read-only by default. MCP server for MySQL, PostgreSQL and MongoDB, with built-in SSH tunnels.",
   "license": "MIT",
   "type": "module",
@@ -57,5 +57,6 @@
   "homepage": "https://github.com/AhmedHdeawy/querith#readme",
   "bugs": {
     "url": "https://github.com/AhmedHdeawy/querith/issues"
-  }
+  },
+  "mcpName": "io.github.AhmedHdeawy/querith"
 }
