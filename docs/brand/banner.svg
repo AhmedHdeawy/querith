@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
+  <defs>
+    <linearGradient id="bbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="1" stop-color="#161338"/>
+    </linearGradient>
+    <radialGradient id="bglow1" cx="0.18" cy="0.2" r="0.6">
+      <stop offset="0" stop-color="#7c3aed" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#7c3aed" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bglow2" cx="0.95" cy="1" r="0.55">
+      <stop offset="0" stop-color="#06b6d4" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#06b6d4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="title" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e9d5ff"/>
+    </linearGradient>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.4" fill="#ffffff" opacity="0.06"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="640" fill="url(#bbg)"/>
+  <rect width="1280" height="640" fill="url(#dots)"/>
+  <rect width="1280" height="640" fill="url(#bglow1)"/>
+  <rect width="1280" height="640" fill="url(#bglow2)"/>
+
+  <svg x="110" y="170" width="300" height="300" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.28" cy="0.22" r="0.85">
+      <stop offset="0" stop-color="#7c3aed" stop-opacity="0.55"/>
+      <stop offset="0.6" stop-color="#7c3aed" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="0.85" cy="0.9" r="0.6">
+      <stop offset="0" stop-color="#06b6d4" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#06b6d4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="0.1" y1="0.1" x2="0.9" y2="0.9">
+      <stop offset="0" stop-color="#67e8f9"/>
+      <stop offset="0.55" stop-color="#a78bfa"/>
+      <stop offset="1" stop-color="#f0abfc"/>
+    </linearGradient>
+    <linearGradient id="tail" gradientUnits="userSpaceOnUse" x1="326" y1="326" x2="374" y2="374">
+      <stop offset="0" stop-color="#d8b4fe"/>
+      <stop offset="1" stop-color="#f0abfc"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+  <rect width="512" height="512" rx="112" fill="url(#glow2)"/>
+
+  <g transform="translate(-6 -6)">
+    <circle cx="242" cy="242" r="134" fill="none" stroke="url(#ring)" stroke-width="34" opacity="0.35" filter="url(#soft)"/>
+    <circle cx="242" cy="242" r="134" fill="none" stroke="url(#ring)" stroke-width="34"/>
+
+    <g fill="none" stroke="#e2e8f0" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+      <ellipse cx="242" cy="190" rx="66" ry="21"/>
+      <path d="M176 190 v104 a66 21 0 0 0 132 0 v-104"/>
+      <path d="M176 242 a66 21 0 0 0 132 0" opacity="0.7"/>
+    </g>
+
+    <path d="M326 326 L374 374" stroke="url(#tail)" stroke-width="34" stroke-linecap="round"/>
+    <path d="M400 352 C404 380 412 388 440 392 C412 396 404 404 400 432 C396 404 388 396 360 392 C388 388 396 380 400 352 Z"
+          fill="#fdf4ff" transform="translate(-2 -2)"/>
+  </g>
+</svg>
+
+  <g font-family="-apple-system, 'SF Pro Display', 'Inter', 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="470" y="292" font-size="104" font-weight="800" fill="url(#title)" letter-spacing="-2">Querith</text>
+    <text x="474" y="352" font-size="34" font-weight="500" fill="#c4b5fd">Where AI meets your data, read-only by default.</text>
+    <g font-size="22" font-weight="600" fill="#e2e8f0">
+      <rect x="474" y="398" width="104" height="44" rx="22" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.15"/>
+      <text x="526" y="427" text-anchor="middle">MySQL</text>
+      <rect x="592" y="398" width="148" height="44" rx="22" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.15"/>
+      <text x="666" y="427" text-anchor="middle">PostgreSQL</text>
+      <rect x="754" y="398" width="130" height="44" rx="22" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.15"/>
+      <text x="819" y="427" text-anchor="middle">MongoDB</text>
+      <rect x="898" y="398" width="152" height="44" rx="22" fill="#67e8f9" fill-opacity="0.12" stroke="#67e8f9" stroke-opacity="0.45"/>
+      <text x="974" y="427" text-anchor="middle" fill="#a5f3fc">SSH tunnels</text>
+    </g>
+    <text x="474" y="500" font-size="22" font-weight="500" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', Menlo, monospace">npx -y querith init</text>
+  </g>
+</svg>

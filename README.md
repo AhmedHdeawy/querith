@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/brand/icon.svg" width="112" alt="Querith logo"></p>
+
 # Querith
 
 [![npm](https://img.shields.io/npm/v/querith)](https://www.npmjs.com/package/querith) [![CI](https://github.com/AhmedHdeawy/querith/actions/workflows/ci.yml/badge.svg)](https://github.com/AhmedHdeawy/querith/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
