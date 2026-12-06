@@ -34,7 +34,20 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Publish to npm (trusted publishing, with provenance)
-        run: npm publish --provenance --access public
+        run: |
+          if npm view "querith@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
+            echo "querith@${GITHUB_REF_NAME#v} already on npm, skipping"
+          else
+            npm publish --provenance --access public
+          fi
+
+      - name: Wait for the version to appear on npm
+        run: |
+          for i in $(seq 1 40); do
+            npm view "querith@${GITHUB_REF_NAME#v}" version --prefer-online >/dev/null 2>&1 && exit 0
+            echo "waiting for npm ($i/40)…"; sleep 15
+          done
+          echo "querith@${GITHUB_REF_NAME#v} did not appear on npm within 10 minutes"; exit 1
 
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
 
