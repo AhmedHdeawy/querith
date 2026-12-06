@@ -4,6 +4,8 @@
 
 **Where AI meets your data, read-only by default.**
 
+![Querith demo: asking Claude Code about production data](docs/demo.gif)
+
 Let your AI agent query **MySQL, PostgreSQL and MongoDB** directly, including databases behind SSH bastions, without copying queries and results back and forth.
 
 - **SSH tunnels built in**: bastions, jump hosts, `mongodb+srv` clusters on private networks.

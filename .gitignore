@@ -3,3 +3,4 @@ dist/
 connections.json
 *.log
 test/.tmp/
+.DS_Store
