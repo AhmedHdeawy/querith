@@ -14,10 +14,15 @@ Let your AI agent query **MySQL, PostgreSQL and MongoDB** directly, including da
 npx -y querith init        # creates ~/.config/querith/connections.json
 # edit the file, then:
 npx -y querith test        # checks every connection
+```
+
+### Claude Code
+
+```sh
 claude mcp add querith -s user -- npx -y querith
 ```
 
-Other MCP clients (Claude Desktop, Cursor, …):
+### Other MCP clients (Claude Desktop, Cursor, …)
 
 ```json
 { "mcpServers": { "querith": { "command": "npx", "args": ["-y", "querith"] } } }
