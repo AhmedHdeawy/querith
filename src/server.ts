@@ -5,7 +5,7 @@ import * as z from 'zod';
 import { audit, Blocked } from './audit.js';
 import { CONFIG_PATH, effectivePolicy, getConn, loadConfig } from './config.js';
 import { takeToken } from './ratelimit.js';
-import { setMaskKey } from './redact.js';
+import { scrubError, setMaskKey } from './redact.js';
 import { resolveSecret } from './secrets.js';
 import { capOutput } from './format.js';
 import { closeMongo, mongoAggregate, mongoCount, mongoDescribe, mongoFind, mongoList, mongoWrite } from './mongo.js';
@@ -43,7 +43,17 @@ async function confirmWrite(ctx: Ctx, connection: string, summary: string) {
   if (res.action !== 'accept' || res.content?.approve !== true) throw new Blocked(`The user did not approve this write (${res.action})`);
 }
 
-async function run(tool: string, args: { connection?: string; allow_write?: boolean }, query: string | undefined, fn: () => Promise<string>) {
+function protectError(message: string, connection: string | undefined, query: string | undefined) {
+  try {
+    if (!connection) return message;
+    const p = effectivePolicy(getConn(connection));
+    return p.columnsMask.length || p.redact.length ? scrubError(message, query, p.maskStyle) : message;
+  } catch {
+    return message;
+  }
+}
+
+export async function run(tool: string, args: { connection?: string; allow_write?: boolean }, query: string | undefined, fn: () => Promise<string>) {
   const started = Date.now();
   const base = { tool, connection: args.connection, query, allowWrite: args.allow_write };
   try {
@@ -57,8 +67,9 @@ async function run(tool: string, args: { connection?: string; allow_write?: bool
     return { content: [{ type: 'text' as const, text: capOutput(text, loadConfig().defaults.maxOutputChars) }] };
   } catch (e: any) {
     const blocked = e instanceof Blocked;
-    audit({ ...base, status: blocked ? 'blocked' : 'error', ms: Date.now() - started, error: e?.message });
-    return { content: [{ type: 'text' as const, text: `${blocked ? 'Blocked' : 'Error'}: ${e?.message ?? e}` }], isError: true };
+    const message = blocked ? String(e.message) : protectError(String(e?.message ?? e), args.connection, query);
+    audit({ ...base, status: blocked ? 'blocked' : 'error', ms: Date.now() - started, error: message });
+    return { content: [{ type: 'text' as const, text: `${blocked ? 'Blocked' : 'Error'}: ${message}` }], isError: true };
   }
 }
 

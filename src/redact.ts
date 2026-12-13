@@ -78,3 +78,13 @@ export function redactDeep<T>(value: T, detectors: Detector[], style: MaskStyle)
   }
   return value;
 }
+
+// Database errors can quote row values (e.g. a failed cast). Quoted text the caller didn't write in the query came from the data.
+export function scrubError(message: string, query: string | undefined, style: MaskStyle): string {
+  const q = query ?? '';
+  const out = message.replace(/"([^"\n]*)"|'([^'\n]*)'/g, (m, a, b) => {
+    const inner = a ?? b;
+    return !inner || q.includes(inner) ? m : `${m[0]}[MASKED]${m[0]}`;
+  });
+  return redactString(out, ['email', 'phone', 'card', 'secret'], style);
+}

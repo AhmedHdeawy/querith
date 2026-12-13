@@ -123,6 +123,21 @@ export function checkSqlPolicy(sql: string, dialect: Dialect, policy: AccessPoli
       return out;
     };
 
+    // Filtering and sorting on a masked column is fine, but casting or passing it to a function can make the database echo its raw value in an error.
+    const TRANSFORMS = new Set(['function', 'aggr_func', 'cast', 'extract', 'window_func']);
+    const checkTransforms = (node: any, inTransform = false) => {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node)) return node.forEach((n) => checkTransforms(n, inTransform));
+      if (node.type === 'select' || node.ast?.type === 'select') return;
+      if (node.type === 'column_ref' && inTransform) {
+        const col = name(node.column);
+        if (col && (col === '*' ? protectedIn(name(node.table), policy.columnsMask) : isMasked(col, name(node.table))))
+          throw new Denied(`Masked column "${col}" can't be used inside expressions or functions`);
+      }
+      const t = inTransform || TRANSFORMS.has(node.type);
+      for (const v of Object.values(node)) checkTransforms(v, t);
+    };
+
     const walk = (node: any, outer: boolean) => {
       if (!node || typeof node !== 'object') return;
       if (Array.isArray(node)) return node.forEach((n) => walk(n, outer));
@@ -155,6 +170,7 @@ export function checkSqlPolicy(sql: string, dialect: Dialect, policy: AccessPoli
           if (k === '_next') walk(v, false);
           else {
             for (const ref of refsIn(v)) checkRef(ref);
+            checkTransforms(v);
             walk(v, false);
           }
         }

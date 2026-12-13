@@ -84,3 +84,15 @@ describe('fail closed', () => {
     assert.equal(checkSqlPolicy('SELECT ??? weird', 'mysql', { tablesDeny: [], columnsDeny: [], columnsMask: [] }).ok, true);
   });
 });
+
+describe('masked columns in filters', () => {
+  it('allows comparing and sorting as-is, blocks casts and functions', () => {
+    ok("SELECT id FROM customers WHERE email = 'a@b.c' ORDER BY email");
+    ok("SELECT id FROM customers WHERE email IN ('a') AND email LIKE '%@x.com'");
+    no('SELECT id FROM customers WHERE CAST(email AS signed) = 1');
+    no('SELECT id FROM customers WHERE email::int = 1', policy, 'postgres');
+    no('SELECT id FROM customers WHERE lower(email) = 1');
+    no('SELECT id FROM customers ORDER BY upper(email)');
+    no('SELECT id FROM customers WHERE id IN (SELECT id FROM customers WHERE CAST(email AS signed) = 1)');
+  });
+});

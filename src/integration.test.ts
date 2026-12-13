@@ -15,13 +15,14 @@ const policy = {
 let m: typeof import('./sql.js');
 let g: typeof import('./mongo.js');
 let srv: typeof import('./server.js');
+let auditFile: string;
 
 before(async () => {
   if (!enabled) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'querith-it-'));
   const ssh = { host: '127.0.0.1', port: 12222, username: 'tester', privateKeyPath: path.join(root, 'test/.tmp/id_ed25519'), knownHostsPath: path.join(dir, 'known_hosts') };
   const config = {
-    audit: { path: path.join(dir, 'audit.log') },
+    audit: { path: (auditFile = path.join(dir, 'audit.log')) },
     ssh: { bastion: { ...ssh, hostKey: 'accept-new' }, impostor: { ...ssh, hostKeyFingerprint: 'SHA256:not-the-real-key' } },
     connections: {
       my: { type: 'mysql', host: '127.0.0.1', port: 13306, user: 'reader', password: 'reader', database: 'shop', allowPublicKeyRetrieval: true, policy },
@@ -29,6 +30,7 @@ before(async () => {
       'my-rw': { type: 'mysql', mode: 'read-write', host: '127.0.0.1', port: 13306, user: 'root', password: 'root', database: 'shop', allowPublicKeyRetrieval: true, policy: { confirmWrites: false } },
       'my-ssh': { type: 'mysql', ssh: 'bastion', host: 'mysql', port: 3306, user: 'reader', password: 'reader', database: 'shop', allowPublicKeyRetrieval: true },
       'my-impostor': { type: 'mysql', ssh: 'impostor', host: 'mysql', port: 3306, user: 'reader', password: 'reader', database: 'shop', allowPublicKeyRetrieval: true },
+      'pg-redact': { type: 'postgres', host: '127.0.0.1', port: 15432, user: 'postgres', password: 'postgres', database: 'shop', policy: { redact: ['email'] } },
       pg: { type: 'postgres', host: '127.0.0.1', port: 15432, user: 'postgres', password: 'postgres', database: 'shop', policy },
       mg: { type: 'mongodb', uri: 'mongodb://127.0.0.1:27018/shop?directConnection=true', policy: { ...policy, maskStyle: 'redact' } },
       'mg-ssh': { type: 'mongodb', ssh: 'bastion', uri: 'mongodb://mongo:27017/shop?directConnection=true' },
@@ -79,6 +81,30 @@ describe('integration: SQL', { skip: !enabled }, () => {
   it('tunnels through the SSH bastion and verifies its host key', async () => {
     assert.match(await m.runSql('my-ssh', 'SELECT COUNT(*) AS n FROM orders'), /^n\n3\n/);
     await rejects(m.runSql('my-impostor', 'SELECT 1'), /expected pinned/);
+  });
+});
+
+describe('integration: errors never leak protected values', { skip: !enabled }, () => {
+  const call = (tool: string, connection: string, query: string, fn: () => Promise<string>) => srv.run(tool, { connection }, query, fn);
+  const leaks = /alice@example\.com|Alice/;
+
+  it('blocks casting a masked column', async () => {
+    const sql = 'SELECT id FROM customers WHERE CAST(email AS int) = 1';
+    const r = await call('sql_query', 'pg', sql, () => m.runSql('pg', sql));
+    assert.equal(r.isError, true);
+    assert.doesNotMatch(r.content[0].text, leaks);
+    const q = '{"$expr":{"$eq":[{"$toInt":"$email"},1]}}';
+    const r2 = await call('mongo_find', 'mg', q, () => g.mongoFind('mg', { collection: 'customers', filter: q }));
+    assert.match(r2.content[0].text, /^Blocked/);
+  });
+
+  it('scrubs values quoted in database errors from the reply and the audit log', async () => {
+    for (const sql of ['SELECT CAST(email AS int) FROM customers', 'SELECT name::int FROM customers']) {
+      const r = await call('sql_query', 'pg-redact', sql, () => m.runSql('pg-redact', sql));
+      assert.match(r.content[0].text, /^Error: invalid input syntax/);
+      assert.doesNotMatch(r.content[0].text, leaks);
+    }
+    assert.doesNotMatch(fs.readFileSync(auditFile, 'utf8'), leaks);
   });
 });
 

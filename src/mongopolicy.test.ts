@@ -48,3 +48,12 @@ describe('mongo policy', () => {
     assert.deepEqual(doc, { _id: 1, email: '[MASKED]', profile: { city: 'Cairo' }, orders: [{ email: '[MASKED]' }] });
   });
 });
+
+describe('mongo masked fields in filters', () => {
+  it('allows comparing as-is, blocks conversions', () => {
+    assert.equal(checkFind(policy, { $expr: { $eq: ['$email', 'x'] } }).ok, true);
+    assert.equal(checkFind(policy, { $expr: { $eq: [{ $toInt: '$email' }, 1] } }).ok, false);
+    assert.equal(checkFind(policy, { $expr: { $eq: [{ $convert: { input: '$email', to: 'int' } }, 1] } }).ok, false);
+    assert.equal(checkPipeline(policy, undefined, [{ $match: { $expr: { $gt: [{ $strLenCP: '$email' }, 3] } } }]).ok, false);
+  });
+});

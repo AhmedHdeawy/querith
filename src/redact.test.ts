@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { maskValue, redactString } from './redact.js';
+import { maskValue, redactString, scrubError } from './redact.js';
 
 describe('masking', () => {
   it('hashes consistently within a session and supports other styles', () => {
@@ -50,5 +50,14 @@ describe('audit chain', async () => {
     lines[1] = lines[1].replace('"blocked"', '"ok"');
     fs.writeFileSync(log, lines.join('\n'));
     assert.equal(verifyAudit(log).ok, false);
+  });
+});
+
+describe('error scrubbing', () => {
+  it('masks quoted values the query did not contain, keeps the rest', () => {
+    assert.equal(scrubError('invalid input syntax for type integer: "Alice"', 'SELECT name::int FROM c', 'redact'), 'invalid input syntax for type integer: "[MASKED]"');
+    assert.equal(scrubError('relation "custs" does not exist', 'SELECT * FROM custs', 'redact'), 'relation "custs" does not exist');
+    assert.doesNotMatch(scrubError("Failed to parse number 'alice@example.com'", '{}', 'redact'), /alice/);
+    assert.doesNotMatch(scrubError('bad value alice@example.com here', '', 'redact'), /alice/);
   });
 });

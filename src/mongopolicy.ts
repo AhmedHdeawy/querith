@@ -46,13 +46,17 @@ function checkRefString(s: string, patterns: string[], what: string) {
   }
 }
 
-function scanRefs(node: unknown, deny: string[], mask: string[], allowMasked: boolean) {
+const COMPARE = new Set(['$eq', '$ne', '$gt', '$gte', '$lt', '$lte', '$in', '$nin', '$cmp']);
+
+// In filters a masked field may only be compared as-is: wrapping it ($toInt, $convert, …) can make the server echo its raw value in an error.
+function scanRefs(node: unknown, deny: string[], mask: string[], allowMasked: boolean, op?: string) {
   if (typeof node === 'string') {
     checkRefString(node, deny, 'denied by policy');
     if (!allowMasked) checkRefString(node, mask, 'masked and can only be selected as-is');
+    else if (!op || !COMPARE.has(op)) checkRefString(node, mask, 'masked and can only be compared as-is in filters');
     return;
   }
-  if (Array.isArray(node)) return node.forEach((n) => scanRefs(n, deny, mask, allowMasked));
+  if (Array.isArray(node)) return node.forEach((n) => scanRefs(n, deny, mask, allowMasked, op));
   if (!node || typeof node !== 'object' || node instanceof Date || (node as any)._bsontype) return;
   for (const [k, v] of Object.entries(node)) {
     if ((k === '$getField' || k === '$setField' || k === '$unsetField') && v) {
@@ -60,7 +64,7 @@ function scanRefs(node: unknown, deny: string[], mask: string[], allowMasked: bo
       if (typeof field === 'string' && [...deny, ...mask].some((p) => pathMatches(p, field))) throw new Denied(`${k} on protected field "${field}" is not allowed`);
     }
     if (k === '$where') throw new Denied('$where is not allowed');
-    scanRefs(v, deny, mask, allowMasked);
+    scanRefs(v, deny, mask, allowMasked, k);
   }
 }
 

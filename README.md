@@ -159,6 +159,8 @@ Add a `policy` to a connection, or at the top level to apply it to every connect
 
 Query results are sent to your AI provider. Masking and `redact` keep personal data out of it.
 
+Error messages get the same protection. Masked columns can't be cast or passed to functions, even in filters, so a failed cast can't echo the value. On connections with `mask` or `redact`, quoted values in database errors that weren't in your query are replaced with `[MASKED]` in both the reply and the audit log.
+
 ### Write approval
 
 A write runs only when all of these are true:
