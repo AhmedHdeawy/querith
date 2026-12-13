@@ -53,6 +53,17 @@ describe('checkSql read mode', () => {
     blocked("SELECT LOAD_FILE('/etc/passwd')");
   });
 
+  it('blocks every advisory lock variant and denied functions called through quoted identifiers', () => {
+    blocked('SELECT pg_try_advisory_lock(1)', 'postgres');
+    blocked('SELECT pg_advisory_lock_shared(1)', 'postgres');
+    blocked('SELECT "pg_advisory_lock"(1)', 'postgres');
+    blocked('SELECT "dblink_exec"(\'x\', \'DELETE FROM t\')', 'postgres');
+    blocked('SELECT U&"\\0070g_advisory_lock"(1)', 'postgres');
+    blocked('SELECT `get_lock`(\'x\', 0)', 'mysql');
+    allowed('SELECT "order_id" FROM "orders"', 'postgres');
+    allowed("SELECT id FROM notes WHERE body = 'pg_advisory_lock'");
+  });
+
   it('blocks data-modifying CTEs and EXPLAIN ANALYZE writes', () => {
     blocked('WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d', 'postgres');
     blocked('EXPLAIN ANALYZE DELETE FROM t', 'postgres');

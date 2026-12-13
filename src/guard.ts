@@ -5,6 +5,7 @@ export type Dialect = 'mysql' | 'postgres';
 export interface Scan {
   sql: string;
   words: string[];
+  idents: string[];
   multipleStatements: boolean;
   executableComment: boolean;
 }
@@ -14,13 +15,14 @@ export function scanSql(input: string, dialect: Dialect): Scan {
   const mysql = dialect === 'mysql';
   let out = '';
   const words: string[] = [];
+  const idents: string[] = [];
   let i = 0;
   let afterSemicolon = false;
   let multipleStatements = false;
   let executableComment = false;
   const n = input.length;
 
-  const quoted = (q: string, backslash: boolean) => {
+  const quoted = (q: string, backslash: boolean, ident = false) => {
     const start = i++;
     while (i < n) {
       const c = input[i];
@@ -30,6 +32,7 @@ export function scanSql(input: string, dialect: Dialect): Scan {
       else i++;
     }
     if (i >= n) throw new Error('Unterminated quoted string or identifier');
+    if (ident) idents.push(/u&$/i.test(out) ? '\0unicode' : input.slice(start + 1, i).split(q + q).join(q).toLowerCase());
     out += input.slice(start, ++i);
   };
 
@@ -56,9 +59,9 @@ export function scanSql(input: string, dialect: Dialect): Scan {
     } else if (c === "'") {
       quoted("'", mysql || /[eE]$/.test(out));
     } else if (c === '"') {
-      quoted('"', mysql);
+      quoted('"', mysql, !mysql);
     } else if (c === '`' && mysql) {
-      quoted('`', false);
+      quoted('`', false, true);
     } else if (c === '$' && !mysql && /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.test(input.slice(i))) {
       const tag = input.slice(i).match(/^\$([A-Za-z_][A-Za-z0-9_]*)?\$/)![0];
       const end = input.indexOf(tag, i + tag.length);
@@ -76,7 +79,7 @@ export function scanSql(input: string, dialect: Dialect): Scan {
       i++;
     }
   }
-  return { sql: out.trim().replace(/[;\s]+$/, ''), words, multipleStatements, executableComment };
+  return { sql: out.trim().replace(/[;\s]+$/, ''), words, idents, multipleStatements, executableComment };
 }
 
 const READ_FIRST = new Set(['select', 'show', 'describe', 'desc', 'explain', 'with', 'values', 'table']);
@@ -89,6 +92,9 @@ const DENY_FUNCTIONS = new Set([
   'query_to_xml', 'query_to_xml_and_xmlschema', 'table_to_xml', 'table_to_xml_and_xmlschema', 'cursor_to_xml',
   'schema_to_xml', 'database_to_xml', 'lo_get', 'lo_from_bytea', 'pg_file_write',
 ]);
+
+// Session-level advisory locks outlive the rolled-back transaction and stay held on the pooled connection.
+const deniedFunction = (w: string) => DENY_FUNCTIONS.has(w) || /^pg_(try_)?advisory/.test(w);
 
 export type SqlCheck = { ok: true; sql: string; isRead: boolean; firstWord: string } | { ok: false; reason: string };
 
@@ -113,7 +119,11 @@ export function checkSql(input: string, dialect: Dialect, allowWrite: boolean): 
     if (w === 'into') return { ok: false, reason: 'SELECT … INTO is not allowed in read mode' };
     if (w === 'for' && ['update', 'share', 'no', 'key'].includes(words[k + 1])) return { ok: false, reason: 'Locking reads (FOR UPDATE/SHARE) are not allowed' };
     if (w === 'lock' && words[k + 1] === 'in') return { ok: false, reason: 'LOCK IN SHARE MODE is not allowed' };
-    if (DENY_FUNCTIONS.has(w)) return { ok: false, reason: `${w}() is not allowed` };
+    if (deniedFunction(w)) return { ok: false, reason: `${w}() is not allowed` };
+  }
+  for (const id of scan.idents) {
+    if (id === '\0unicode') return { ok: false, reason: 'Unicode-escaped identifiers (U&"…") are not allowed in read mode' };
+    if (deniedFunction(id)) return { ok: false, reason: `${id}() is not allowed` };
   }
   return { ok: true, sql, isRead: true, firstWord };
 }
